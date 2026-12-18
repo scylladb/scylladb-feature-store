@@ -1,0 +1,9 @@
+{
+  "online.jar": "/opt/chronon/scylladb-chronon-assembly.jar",
+  "online.class": "com.scylladb.chronon.ScyllaDBApi",
+  "online.api.props": {
+    "scylladb.contact-points": "scylladb:9042",
+    "scylladb.local-dc": "datacenter1",
+    "scylladb.replication": "datacenter1:1"
+  }
+}

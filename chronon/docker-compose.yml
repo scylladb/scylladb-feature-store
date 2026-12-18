@@ -1,0 +1,70 @@
+# Chronon with ScyllaDB as the online store. See README.md in this directory.
+#
+#   docker compose up -d --build --wait
+#   ./demo.sh
+#   docker compose down -v
+#
+# SCYLLADB_CHRONON_SRC is the scylladb-chronon source that the images build the store from.
+# Default: the main branch on GitHub. Set it to a local clone to build from that clone.
+
+name: scylladb-chronon-example
+
+x-store-build: &store-build
+  context: .
+  dockerfile: Dockerfile
+  additional_contexts:
+    store: ${SCYLLADB_CHRONON_SRC:-https://github.com/scylladb/scylladb-chronon.git#main}
+
+x-scylladb-args: &scylladb-args >-
+  -Zscylladb.contact-points=scylladb:9042
+  -Zscylladb.local-dc=datacenter1
+  -Zscylladb.replication=datacenter1:1
+
+services:
+  # Online store. One node, developer mode, 1 CPU and 1 GB of memory.
+  scylladb:
+    image: scylladb/scylla:2026.4.2
+    command: --smp 1 --memory 1G --overprovisioned 1 --developer-mode 1
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT now() FROM system.local' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  # Offline side: Spark, the Chronon CLI (compile.py, run.py) and the sample repo.
+  # At start it loads the sample CSV files into Hive tables.
+  chronon:
+    build:
+      <<: *store-build
+      target: chronon
+    image: scylladb-chronon-example/chronon:latest
+    environment:
+      CHRONON_ONLINE_ARGS: *scylladb-args
+    ports:
+      - "${SPARK_UI_PORT:-4040}:4040"   # Spark UI while a Spark job runs.
+    depends_on:
+      scylladb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/chronon-ready"]
+      interval: 5s
+      retries: 60
+      start_period: 30s
+
+  # Chronon HTTP feature service (Vert.x). It reads features from ScyllaDB.
+  feature-service:
+    build:
+      <<: *store-build
+      target: feature-service
+    image: scylladb-chronon-example/feature-service:latest
+    ports:
+      - "${FEATURE_SERVICE_PORT:-9000}:9000"
+    depends_on:
+      scylladb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9000/ping || exit 1"]
+      interval: 5s
+      retries: 30
+      start_period: 10s

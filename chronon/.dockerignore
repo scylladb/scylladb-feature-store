@@ -1,0 +1,4 @@
+# The images need only conf/ and scripts/.
+*
+!conf
+!scripts
